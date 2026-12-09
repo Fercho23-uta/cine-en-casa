@@ -40,13 +40,108 @@ function MovieCard({ movie, favorite, onFavorite, onDetails }) {
   return <article className="movie-card"><button className={`favorite-button ${favorite ? 'is-favorite' : ''}`} aria-label={favorite ? `Quitar ${movie.title} de mi lista` : `Guardar ${movie.title}`} onClick={() => onFavorite(movie.id)}>{favorite ? '♥' : '♡'}</button><button className="poster-button" onClick={() => onDetails(movie)} aria-label={`Ver detalles de ${movie.title}`}><MoviePoster movie={movie} /></button><div className="movie-info"><div className="movie-title-row"><h3>{movie.title}</h3><span className="rating">★ {movie.score}</span></div><p>{movie.year} <span>·</span> {movie.minutes} min <span>·</span> {movie.genre}</p><div className="movie-card-bottom"><span className="mood-tag">{movie.mood}</span><button className="details-link" onClick={() => onDetails(movie)}>Ver detalles ↗</button></div></div></article>;
 }
 
+
+function Reviews({ movie }) {
+  const [reviews, setReviews] = useState([]);
+  const [username, setUsername] = useState('');
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadReviews() {
+      setLoading(true);
+      setError('');
+      try {
+        const response = await fetch(`/api/reviews?movie_id=${encodeURIComponent(movie.title)}`, { signal: controller.signal });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'No se pudieron cargar las reseñas.');
+        setReviews(Array.isArray(data) ? data : []);
+      } catch (err) {
+        if (err.name !== 'AbortError') setError(err.message || 'No se pudieron cargar las reseñas.');
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    loadReviews();
+    return () => controller.abort();
+  }, [movie.title]);
+
+  async function submitReview(event) {
+    event.preventDefault();
+    setError('');
+    setNotice('');
+    if (!username.trim()) {
+      setError('Escribe tu nombre para publicar la reseña.');
+      return;
+    }
+    setSending(true);
+    try {
+      const response = await fetch('/api/reviews', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ movie_id: movie.title, username: username.trim(), rating, comment: comment.trim() }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'No se pudo guardar la reseña.');
+      setReviews((current) => [data, ...current]);
+      setComment('');
+      setNotice('¡Tu reseña se guardó correctamente!');
+    } catch (err) {
+      setError(err.message || 'Ocurrió un error al guardar tu reseña.');
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const fieldStyle = {
+    display: 'block', width: '100%', boxSizing: 'border-box', padding: '11px 12px',
+    margin: '7px 0 13px', color: '#eeebde', background: '#252920',
+    border: '1px solid rgba(238,235,222,.25)', borderRadius: '5px', font: 'inherit',
+  };
+
+  return <section style={{ marginTop: '28px', paddingTop: '22px', borderTop: '1px solid rgba(238,235,222,.2)', color: '#eeebde' }}>
+    <h3 style={{ fontSize: '19px', margin: '0 0 5px' }}>Opiniones de la comunidad</h3>
+    <p style={{ color: 'rgba(238,235,222,.68)', fontSize: '13px', margin: '0 0 16px' }}>
+      Comparte qué te pareció {movie.title}. Tu reseña se guardará en la base de datos.
+    </p>
+    <form onSubmit={submitReview}>
+      <label htmlFor="review-username">TU NOMBRE</label>
+      <input id="review-username" style={fieldStyle} value={username} onChange={(e) => setUsername(e.target.value)} maxLength={100} placeholder="¿Cómo te llamas?" required />
+      <label>CALIFICACIÓN</label>
+      <div role="group" aria-label="Calificación de 1 a 5" style={{ display: 'flex', gap: '5px', margin: '8px 0 14px' }}>
+        {[1, 2, 3, 4, 5].map((star) => <button key={star} type="button" onClick={() => setRating(star)} aria-label={`${star} estrellas`} aria-pressed={rating === star} style={{ background: 'transparent', border: 0, color: star <= rating ? '#d5f34b' : 'rgba(238,235,222,.35)', fontSize: '25px', cursor: 'pointer' }}>★</button>)}
+      </div>
+      <label htmlFor="review-comment">COMENTARIO</label>
+      <textarea id="review-comment" style={{ ...fieldStyle, minHeight: '85px', resize: 'vertical' }} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={2000} placeholder="Escribe tu opinión (opcional)..." />
+      <button type="submit" className="button button-dark" disabled={sending}>{sending ? 'Guardando...' : 'Publicar reseña'}</button>
+    </form>
+    {notice && <p role="status" style={{ color: '#d5f34b', fontSize: '13px' }}>{notice}</p>}
+    {error && <p role="alert" style={{ color: '#ff9b8e', fontSize: '13px' }}>{error}</p>}
+    <div style={{ marginTop: '22px' }}>
+      <h4 style={{ fontSize: '14px', margin: '0 0 8px' }}>Reseñas de {movie.title}</h4>
+      {loading ? <p>Cargando reseñas...</p> : reviews.length === 0 ? <p style={{ color: 'rgba(238,235,222,.68)', fontSize: '13px' }}>Todavía no hay reseñas para esta película. ¡Sé el primero!</p> : reviews.map((review) => <article key={review.id} style={{ padding: '13px 0', borderTop: '1px solid rgba(238,235,222,.15)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
+          <strong>{review.username}</strong>
+          <span style={{ color: '#d5f34b', letterSpacing: '2px' }}>{'★'.repeat(Number(review.rating) || 0)}{'☆'.repeat(5 - (Number(review.rating) || 0))}</span>
+        </div>
+        {review.comment && <p style={{ fontSize: '14px', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>{review.comment}</p>}
+      </article>)}
+    </div>
+  </section>;
+}
+
 function DetailModal({ movie, favorite, onFavorite, onClose }) {
   useEffect(() => {
     function onKey(e) { if (e.key === 'Escape') onClose(); }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
-  return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><section className="detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-title"><button className="modal-close" onClick={onClose} aria-label="Cerrar">×</button><MoviePoster movie={movie} compact /><div className="modal-info"><p className="kicker">PLAN B TE PROPONE</p><h2 id="detail-title">{movie.title}</h2><p className="modal-meta">{movie.year} · {movie.minutes} min · Dir. {movie.director}</p><p className="modal-desc">{movie.description}</p><div className="modal-pills"><span>{movie.mood}</span>{movie.company.map((item) => <span key={item}>{item}</span>)}</div><button className="button button-dark" onClick={() => onFavorite(movie.id)}>{favorite ? '♥ Guardada en mi lista' : '♡ Guardar en mi lista'}</button></div></section></div>;
+  return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><section className="detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-title"><button className="modal-close" onClick={onClose} aria-label="Cerrar">×</button><MoviePoster movie={movie} compact /><div className="modal-info"><p className="kicker">PLAN B TE PROPONE</p><h2 id="detail-title">{movie.title}</h2><p className="modal-meta">{movie.year} · {movie.minutes} min · Dir. {movie.director}</p><p className="modal-desc">{movie.description}</p><div className="modal-pills"><span>{movie.mood}</span>{movie.company.map((item) => <span key={item}>{item}</span>)}</div><button className="button button-dark" onClick={() => onFavorite(movie.id)}>{favorite ? '♥ Guardada en mi lista' : '♡ Guardar en mi lista'}</button><Reviews movie={movie} /></div></section></div>;
 }
 
 export default function App() {
